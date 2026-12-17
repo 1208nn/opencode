@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Google Vertex:** a transport failure or timeout while refreshing an Application Default Credentials token (including while reading the response body) is now a retryable `Network` or `Timeout` error instead of `Authentication`, and cached credentials are kept on retryable refresh failures.
 - **Bedrock Converse:** send `thinking-display-updates-2026-08-18` in `additionalModelRequestFields.anthropic_beta` when `thinking.display` is `"updates"`.
 - **Groq:** omit `reasoning_format: "parsed"` when `capabilities.reasoning.supported` is `Some(false)`, and for known non-reasoning Groq chat models (`allam-2-*`, `meta-llama/llama-prompt-guard-*`) when `capabilities.reasoning.supported` is unset.
 - **Anthropic Messages:** reset mid-conversation effort updates using `capabilities.reasoning.default` and per-model Claude defaults (`"medium"` for Opus 5.5+, Haiku 5.5+, and Sonnet 5.6+; `"high"` otherwise), attach `thinking-display-updates-2026-08-18` when `thinking.display` is `"updates"`, count top-level `cache_control` against the 4-breakpoint cap, and fall back to top-level `output_tokens_details.thinking_tokens` and `server_tool_use.web_search_requests` when `usage.iterations` is non-empty (matching `@opencode/ai`).

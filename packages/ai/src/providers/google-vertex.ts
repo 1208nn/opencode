@@ -24,6 +24,7 @@ import { GoogleADC } from "../protocols/utils/google-adc.js"
 import { Provider } from "../provider.js"
 import { Secret, type ApiKeyInput } from "../secret.js"
 import { Auth } from "../route/auth.js"
+import { causeChain, networkError } from "../route/executor-service.js"
 import { Protocol } from "../route/protocol.js"
 import { HttpTransport } from "../route/transport/http.js"
 import { AIError, ProviderID, type LLMRequest } from "../schema/index.js"
@@ -106,13 +107,27 @@ const adc = (project: Lazy<string | undefined>) => {
             if (!token.token) throw new Error("Google ADC returned an empty access token")
             return token.token
           },
-          catch: (cause) => adcError(cause instanceof Error ? cause.message : String(cause), cause),
+          // A connection, DNS, or timeout failure reaching the token endpoint is retryable, not a credential problem.
+          catch: (cause) => {
+            const message = cause instanceof Error ? cause.message : String(cause)
+            if (isTimeoutError(cause)) {
+              return new AIError({ reason: new AIError.Timeout({ message, cause, operation: "request" }) })
+            }
+            return networkError(cause, "request") ?? adcError(message, cause)
+          },
         }),
       ),
       Effect.map((token) => Headers.set(input.headers, "authorization", `Bearer ${token}`)),
     ),
   )
 }
+
+const isTimeoutError = (error: unknown) =>
+  causeChain(error).some(
+    (item) =>
+      (item instanceof Error && item.name === "TimeoutError") ||
+      (typeof item === "object" && item !== null && "code" in item && item.code === "TimeoutError"),
+  )
 
 const adcError = (detail: string, cause: unknown) =>
   new AIError({
