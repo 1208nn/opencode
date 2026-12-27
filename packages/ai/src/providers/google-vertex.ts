@@ -117,7 +117,11 @@ const adc = (project: Lazy<string | undefined>) => {
           },
         }),
       ),
-      Effect.map((token) => Headers.set(input.headers, "authorization", `Bearer ${token}`)),
+      Effect.map((token) =>
+        Headers.has(Headers.fromInput(input.request.http?.headers), "authorization")
+          ? input.headers
+          : Headers.set(input.headers, "authorization", `Bearer ${token}`),
+      ),
     ),
   )
 }
