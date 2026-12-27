@@ -217,10 +217,7 @@ pub fn load_credentials_from_path(
                 client_id,
                 client_secret: Secret::new(client_secret),
                 refresh_token: Secret::new(refresh_token),
-                token_uri: parsed
-                    .token_uri
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| DEFAULT_TOKEN_URI.to_owned()),
+                token_uri: parse_token_uri(parsed.token_uri)?,
                 quota_project_id,
             })
         }
@@ -236,10 +233,7 @@ pub fn load_credentials_from_path(
             Ok(AdcCredentials::ServiceAccount {
                 client_email,
                 private_key_pem: Secret::new(private_key),
-                token_uri: parsed
-                    .token_uri
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| DEFAULT_TOKEN_URI.to_owned()),
+                token_uri: parse_token_uri(parsed.token_uri)?,
                 project_id: parsed.project_id,
                 quota_project_id,
             })
@@ -435,6 +429,17 @@ async fn is_metadata_server_available(transport: &dyn Transport) -> bool {
                     .is_some_and(|v| v.eq_ignore_ascii_case("google"))
         }
         _ => false,
+    }
+}
+
+fn parse_token_uri(raw: Option<String>) -> std::result::Result<String, String> {
+    let uri = raw
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_TOKEN_URI.to_owned());
+    // The transport reports a malformed URL as a retryable network failure, so reject it here.
+    match url::Url::parse(&uri) {
+        Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => Ok(uri),
+        _ => Err("Google ADC credentials have an invalid token_uri".to_owned()),
     }
 }
 
@@ -820,6 +825,14 @@ mod tests {
             err.reason()
         );
         assert!(err.is_retryable());
+    }
+
+    #[test]
+    fn rejects_malformed_token_uri() {
+        assert_eq!(parse_token_uri(None).as_deref(), Ok(DEFAULT_TOKEN_URI));
+        assert!(parse_token_uri(Some("http://localhost:8080/token".to_owned())).is_ok());
+        assert!(parse_token_uri(Some("not-a-url".to_owned())).is_err());
+        assert!(parse_token_uri(Some("ftp://example.com/token".to_owned())).is_err());
     }
 
     #[tokio::test]

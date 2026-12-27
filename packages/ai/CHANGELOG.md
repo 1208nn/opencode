@@ -62,7 +62,7 @@ The last published release is `2.5.1`. Breaking changes since `2.5.1` are marked
 
 ### Fixed
 
-- **Google Vertex:** a connection, DNS, or timeout failure while refreshing an Application Default Credentials token is now a retryable `Network` or `Timeout` error instead of `Authentication`. Bun's `ETIMEOUT` DNS timeout also counts as a network failure, and error wrappers with an own `code: undefined` property no longer stop cause-chain inspection.
+- **Google Vertex:** a connection, DNS, or timeout failure while refreshing an Application Default Credentials token is now a retryable `Network` or `Timeout` error instead of `Authentication`. A token request now times out after 30 seconds instead of waiting forever. Bun's `ETIMEOUT` DNS timeout also counts as a network failure, and error wrappers with an own `code: undefined` property no longer stop cause-chain inspection.
 - **Bedrock OpenAI Responses:** HTTP 400 `Input is too long.`, sent when the request body exceeds Bedrock's byte limit, classifies as payload-too-large so callers can trim media or compact.
 - **Anthropic Messages and Bedrock Converse:** serialize `undefined` historical tool-call `input` (including Anthropic `server_tool_use`) as `{}` instead of omitting the required `input` field.
 - **HTTP header precedence:** caller `http.headers` (and `Realtime.connect` `headers`) now override auth headers and the default `content-type: application/json` header case-insensitively across language, media, compaction, WebSocket, and realtime requests, matching `HttpOptions.headers`. Bedrock SigV4 signing headers, generated multipart `content-type` boundaries, Azure's removal of `authorization` when sending an API key, and missing-credential checks are unchanged.

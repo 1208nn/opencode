@@ -127,11 +127,13 @@ const adc = (project: Lazy<string | undefined>) => {
 }
 
 const isTimeoutError = (error: unknown) =>
-  causeChain(error).some(
-    (item) =>
-      (item instanceof Error && item.name === "TimeoutError") ||
-      (typeof item === "object" && item !== null && "code" in item && item.code === "TimeoutError"),
-  )
+  causeChain(error).some((item) => {
+    if (!ProviderShared.isRecord(item)) return false
+    if (item.name === "TimeoutError" || item.code === "TimeoutError") return true
+    // On Node.js a timed-out token request rejects with a plain AbortError. Only its signal says it was a timeout.
+    const signal = ProviderShared.isRecord(item.config) ? item.config.signal : undefined
+    return signal instanceof AbortSignal && signal.aborted && signal.reason?.name === "TimeoutError"
+  })
 
 const adcError = (detail: string, cause: unknown) =>
   new AIError({
