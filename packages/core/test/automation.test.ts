@@ -1128,7 +1128,9 @@ describe("Automation", () => {
       agentRules = [{ action: "subagent", resource: "helper", effect: "ask" }]
       yield* map.invalidate(ref)
       expect(yield* Effect.flip(create("helper"))).toMatchObject({
-        reason: expect.stringContaining("subagent helper: Permission subagent needs approval"),
+        reason: expect.stringContaining(
+          'subagent helper: Permission approval cannot be granted when an automation is running: "subagent" (helper) requires approval.',
+        ),
       })
 
       // An agent that is gone by the time a run comes up pauses the automation.
@@ -2858,7 +2860,9 @@ describe("Automation", () => {
           "Subagent internal is hidden",
           `Agent ${Agent.defaultID} is primary-only`,
           "Unknown subagent: missing",
-          expect.stringContaining("subagent helper: Permission subagent needs approval"),
+          expect.stringContaining(
+            'subagent helper: Permission approval cannot be granted when an automation is running: "subagent" (helper) requires approval.',
+          ),
         ])
         expect((yield* automations.get(rows[6]!.id)).lastOutput).toContain('Model "missing/model" is not available')
         expect(yield* pending).toEqual([])
@@ -3168,7 +3172,9 @@ describe("Automation", () => {
         expect(yield* automations.get(envRead.id)).toMatchObject({
           runCount: 0,
           lastOutcome: "failed",
-          lastOutput: expect.stringContaining("Permission read needs approval, and nobody is present to give it"),
+          lastOutput: expect.stringContaining(
+            'Permission approval cannot be granted when an automation is running: "read" (.env) requires approval.',
+          ),
         })
         yield* Fiber.interrupt(firstLoop.answerLoop)
 
@@ -3281,7 +3287,9 @@ describe("Automation", () => {
         expect(yield* automations.get(secret.id)).toMatchObject({
           runCount: 0,
           lastOutcome: "failed",
-          lastOutput: expect.stringContaining("Permission slack_post needs approval, and nobody is present to give it"),
+          lastOutput: expect.stringContaining(
+            'Permission approval cannot be granted when an automation is running: "slack_post" (vault:keys) requires approval.',
+          ),
         })
         expect((yield* automations.get(automation.id)).runCount).toBe(2)
       }),
