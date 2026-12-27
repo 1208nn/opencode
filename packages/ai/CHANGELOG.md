@@ -61,7 +61,7 @@ The last published release is `2.5.1`. Breaking changes since `2.5.1` are marked
 
 ### Fixed
 
-- **Open Responses output slots:** an `output_item.added` item with its own id keeps that id when a gateway reuses an earlier item's `output_index`, so a reasoning item is no longer stored and replayed under a preceding function call's id (which providers reject with `invalid_encrypted_content`).
+- **Open Responses output slots:** an `output_item.added` item with its own id keeps that id when a gateway reuses an earlier item's `output_index`, so a reasoning item is no longer stored and replayed under a preceding function call's id (which providers reject with `invalid_encrypted_content`), and later events carrying an id opened in that slot follow the id, so parallel tool calls that share a slot keep their own arguments.
 - **Bedrock OpenAI Responses:** HTTP 400 `Input is too long.`, sent when the request body exceeds Bedrock's byte limit, classifies as payload-too-large so callers can trim media or compact.
 - **Anthropic Messages and Bedrock Converse:** serialize `undefined` historical tool-call `input` (including Anthropic `server_tool_use`) as `{}` instead of omitting the required `input` field.
 - **HTTP header precedence:** caller `http.headers` (and `Realtime.connect` `headers`) now override auth headers and the default `content-type: application/json` header case-insensitively across language, media, compaction, WebSocket, and realtime requests, matching `HttpOptions.headers`. Bedrock SigV4 signing headers, generated multipart `content-type` boundaries, Azure's removal of `authorization` when sending an API key, and missing-credential checks are unchanged.
