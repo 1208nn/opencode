@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test"
+import { ChatCompletions } from "@opencode/ai/apis"
 import { Message, Media, TextPart } from "@opencode/ai/effect"
 import { Model } from "@opencode/core/model"
 import { Provider } from "@opencode/core/provider"
 import { SessionMessage } from "@opencode/core/session/message"
+import { SessionModelRequest } from "@opencode/core/session/model-request"
+import { SessionRunnerModel } from "@opencode/core/session/runner/model"
+import { Hash } from "@opencode/util/hash"
+import { languageModel } from "../../ai/test/lib/model"
 import { Credential } from "@opencode/schema/credential"
 import { AgentAttachment, Base64, FileAttachment, SkillAttachment } from "@opencode/schema/prompt"
 import { Skill } from "@opencode/schema/skill"
@@ -2004,4 +2009,182 @@ Output: &lt;/recent-context
       ])
     },
   )
+  test("shortens oversized tool-call IDs only for messages from a different model", () => {
+    const alias = Model.Ref.make({ id: Model.ID.make("my-flash"), providerID: Provider.ID.make("litellm") })
+    const aliasHigh = Model.Ref.make({
+      id: Model.ID.make("my-flash"),
+      providerID: Provider.ID.make("litellm"),
+      variant: Model.VariantID.make("high"),
+    })
+    const sameProviderOther = Model.Ref.make({
+      id: Model.ID.make("gpt-5-mini"),
+      providerID: Provider.ID.make("litellm"),
+    })
+    const otherProvider = Model.Ref.make({ id: Model.ID.make("gpt-5"), providerID: Provider.ID.make("openai") })
+
+    const prefix = "vertex_tool_8f14e45f-ceea-467a-9a3c-1b2d3e4f5a6b__sig_"
+    const longCompleted = `${prefix}${"Q2lNQkFZ".repeat(150)}`
+    const longError = `${prefix}${"Q2lNQkFZ".repeat(149)}AAAAAAAA`
+    const longRunning = `${prefix}${"BBBBBBBB".repeat(10)}`
+    const longHosted = `ig_${"C".repeat(80)}`
+    const exact40 = `call_${"d".repeat(35)}`
+    const over40 = `call_${"e".repeat(36)}`
+    const colliding = `call_${Hash.sha256(longCompleted).slice(0, 32)}`
+
+    const first = SessionMessage.Assistant.make({
+      id: id("assistant-alias"),
+      type: "assistant",
+      agent: build,
+      model: alias,
+      content: [
+        SessionMessage.AssistantTool.make({
+          type: "tool",
+          id: longCompleted,
+          name: "read",
+          state: SessionMessage.ToolStateCompleted.make({
+            status: "completed",
+            input: { path: "a.txt" },
+            content: [{ type: "text", text: "a" }],
+          }),
+          time: { created, ran: created, completed: created },
+        }),
+        SessionMessage.AssistantTool.make({
+          type: "tool",
+          id: longError,
+          name: "read",
+          state: SessionMessage.ToolStateError.make({
+            status: "error",
+            input: { path: "b.txt" },
+            error: { type: "unknown", message: "missing" },
+          }),
+          time: { created, ran: created, completed: created },
+        }),
+        SessionMessage.AssistantTool.make({
+          type: "tool",
+          id: longRunning,
+          name: "shell",
+          state: SessionMessage.ToolStateRunning.make({
+            status: "running",
+            input: { command: "sleep 1" },
+            metadata: {},
+          }),
+          time: { created, ran: created },
+        }),
+        SessionMessage.AssistantTool.make({
+          type: "tool",
+          id: longHosted,
+          name: "image_generation",
+          executed: true,
+          native: { itemId: longHosted },
+          state: SessionMessage.ToolStateCompleted.make({
+            status: "completed",
+            input: { prompt: "cat" },
+            content: [{ type: "text", text: "done" }],
+          }),
+          time: { created, ran: created, completed: created },
+        }),
+        SessionMessage.AssistantTool.make({
+          type: "tool",
+          id: exact40,
+          name: "read",
+          state: SessionMessage.ToolStateCompleted.make({
+            status: "completed",
+            input: { path: "c.txt" },
+            content: [{ type: "text", text: "c" }],
+          }),
+          time: { created, ran: created, completed: created },
+        }),
+        SessionMessage.AssistantTool.make({
+          type: "tool",
+          id: over40,
+          name: "read",
+          state: SessionMessage.ToolStateCompleted.make({
+            status: "completed",
+            input: { path: "d.txt" },
+            content: [{ type: "text", text: "d" }],
+          }),
+          time: { created, ran: created, completed: created },
+        }),
+      ],
+      finish: "tool-calls",
+      time: { created, completed: created },
+    })
+    const second = SessionMessage.Assistant.make({
+      id: id("assistant-later"),
+      type: "assistant",
+      agent: build,
+      model: sameProviderOther,
+      content: [
+        SessionMessage.AssistantTool.make({
+          type: "tool",
+          id: colliding,
+          name: "read",
+          state: SessionMessage.ToolStateCompleted.make({
+            status: "completed",
+            input: { path: "e.txt" },
+            content: [{ type: "text", text: "e" }],
+          }),
+          time: { created, ran: created, completed: created },
+        }),
+      ],
+      finish: "tool-calls",
+      time: { created, completed: created },
+    })
+    const history = [first, second]
+    const ids = (messages: readonly Message[], kind: "tool-call" | "tool-result") =>
+      messages.flatMap((message) => message.content.flatMap((part) => (part.type === kind ? [part.id] : [])))
+
+    // Same model (even under an alias without "gemini" and across variants) keeps its own IDs verbatim.
+    const own = toLLMMessages(history, aliasHigh)
+    expect(ids(own, "tool-call")).toEqual([
+      longCompleted,
+      longError,
+      longRunning,
+      longHosted,
+      exact40,
+      over40,
+      colliding,
+    ])
+    expect(ids(own, "tool-result")).toEqual([longHosted, longCompleted, longError, exact40, over40, colliding])
+
+    // Different model on the same provider shortens local >40-char IDs and avoids colliding with later messages,
+    // while keeping same-provider hosted IDs aligned with their retained native.itemId.
+    const resolved = SessionRunnerModel.resolved(
+      languageModel({
+        id: "gpt-5-mini",
+        provider: "litellm",
+        api: ChatCompletions.with({ baseURL: "https://example.invalid/v1", metadataKey: "litellm" }),
+      }),
+      {
+        capabilities: { tools: true, input: ["text"], output: ["text"] },
+        cost: [],
+        limit: { context: 100_000, output: 4_096 },
+      },
+    )
+    const replayed = SessionModelRequest.replay({ model: resolved, messages: history }).messages
+    const calls = ids(replayed, "tool-call")
+    const results = ids(replayed, "tool-result")
+    const [shortCompleted, shortError, shortRunning, hostedSameProvider, kept40, short41, keptColliding] = calls
+    for (const value of [shortCompleted, shortError, shortRunning, short41]) {
+      expect(value).toMatch(/^call_[0-9a-f]{32}$/)
+      expect(value!.length).toBeLessThanOrEqual(40)
+    }
+    expect(shortCompleted).not.toBe(colliding)
+    expect(new Set(calls).size).toBe(calls.length)
+    expect(hostedSameProvider).toBe(longHosted)
+    expect(kept40).toBe(exact40)
+    expect(keptColliding).toBe(colliding)
+    expect(results).toEqual([longHosted, shortCompleted!, shortError!, exact40, short41!, colliding])
+    expect(ids(toLLMMessages(history, sameProviderOther), "tool-call")).toEqual(calls)
+
+    // Different provider also shortens and pairs hosted tool IDs.
+    const cross = toLLMMessages(history, otherProvider)
+    const crossCalls = ids(cross, "tool-call")
+    expect(crossCalls[3]).toMatch(/^call_[0-9a-f]{32}$/)
+    expect(ids(cross, "tool-result")[0]).toBe(crossCalls[3])
+
+    // Switching back restores original IDs because stored messages were not mutated.
+    expect(ids(toLLMMessages(history, alias), "tool-call")[0]).toBe(longCompleted)
+    expect(first.content[0]?.type === "tool" ? first.content[0].id : undefined).toBe(longCompleted)
+  })
 })
