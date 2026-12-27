@@ -62,6 +62,7 @@ The last published release is `2.5.1`. Breaking changes since `2.5.1` are marked
 
 ### Fixed
 
+- **Gemini `cachedContent`:** omit `systemInstruction`, `tools`, and `toolConfig` (logging a warning when any are omitted) when a non-empty `cachedContent` is set, and treat empty `cachedContent` as unset, because Gemini and Vertex AI reject those fields alongside `cachedContent`; the cached content resource must already include them.
 - **Bedrock OpenAI Responses:** HTTP 400 `Input is too long.`, sent when the request body exceeds Bedrock's byte limit, classifies as payload-too-large so callers can trim media or compact.
 - **Anthropic Messages and Bedrock Converse:** serialize `undefined` historical tool-call `input` (including Anthropic `server_tool_use`) as `{}` instead of omitting the required `input` field.
 - **HTTP header precedence:** caller `http.headers` (and `Realtime.connect` `headers`) now override auth headers and the default `content-type: application/json` header case-insensitively across language, media, compaction, WebSocket, and realtime requests, matching `HttpOptions.headers`. Bedrock SigV4 signing headers, generated multipart `content-type` boundaries, Azure's removal of `authorization` when sending an API key, and missing-credential checks are unchanged.
