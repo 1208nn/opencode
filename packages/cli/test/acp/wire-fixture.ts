@@ -173,6 +173,8 @@ type Catalog = {
   providers: ProviderInfo[]
   plugins: PluginInfo[]
   projectID: string
+  /** The project root `/api/location` reports; defaults to the requested directory. */
+  projectDirectory?: string
 }
 
 export type InitializeOptions = {
@@ -774,7 +776,11 @@ function startServer(options: WireOptions, changed: () => void) {
       "/api/location": {
         GET: route((_req, query) => {
           const directory = query["location[directory]"] ?? "/workspace"
-          return Response.json({ directory, project: { id: catalog.projectID, directory, canonical: directory } })
+          const project = catalog.projectDirectory ?? directory
+          return Response.json({
+            directory,
+            project: { id: catalog.projectID, directory: project, canonical: project },
+          })
         }),
       },
       "/api/session": {
